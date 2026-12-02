@@ -6,7 +6,7 @@
  *            so read README › "Security and access" before publishing.
  */
 window.FOL_CONFIG = {
-  webAppUrl: 'https://script.google.com/macros/s/AKfycbzQh7UR8Pi8X_AuN7VhDCjan2J1PXzgpNhRUcx5Z4AdTCJLNoTqOOe1B4r73fC0JHT-/exec',
+  webAppUrl: 'https://script.google.com/macros/s/AKfycbzl3tXO-pyfNT-dyJxGHuK0VtVeNoR-kAEZYH12hUHIL-IgpLA5_LDo-qXBXPaXfop-/exec',
 
   appName: 'FOL Maintenance',
   subtitle: 'Front of Line · SMT Die Attach',
