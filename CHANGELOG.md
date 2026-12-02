@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 — 2 Dec 2026
+
+- Access list: only people listed in the new **Users** tab (Login, Name, Active, Remarks) can log in, load data
+  or save. The login screen asks for a staff no. or username; records are signed with the Name from the tab.
+- Every request is checked against the Users tab, so setting Active to FALSE locks someone out on their next
+  action. Failed logins are logged; more than 20 a minute pauses logins for a minute.
+- AppConfig `allowedNames` removed (replaced by the Users tab).
+
 ## 1.1.0 — 28 Nov 2026
 
 - Module page: card descriptions removed.

@@ -1,0 +1,5 @@
+# Never publish the database workbook or exports: they hold company data.
+*.xlsx
+*.xls
+*.csv
+.DS_Store

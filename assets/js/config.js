@@ -10,7 +10,7 @@ window.FOL_CONFIG = {
 
   appName: 'FOL Maintenance',
   subtitle: 'Front of Line · SMT Die Attach',
-  version: '1.1.0',
+  version: '1.2.0',
 
   // Show the "Try demo mode" option (examples only, nothing saved). Set to false to hide it.
   allowDemo: true,

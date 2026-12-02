@@ -16,8 +16,8 @@
       '<div class="grid-2" style="align-items:start">' +
       '<section class="card" aria-labelledby="st-about"><h2 id="st-about">About</h2><dl class="kv">' +
       '<dt>App</dt><dd>' + esc(CFG.appName || 'FOL Maintenance') + '</dd><dt>Version</dt><dd><b>' + esc(FOL.version) + '</b></dd>' +
-      '<dt>Backend</dt><dd id="st-bver">—</dd><dt>Signed in as</dt><dd>' + esc(FOL.state.user) + ' <button type="button" class="btn quiet small" id="st-change">Change user</button></dd></dl>' +
-      '<p class="help">The name you log in with identifies who did what. It is not a password and does not protect the data. See README › Security and access.</p></section>' +
+      '<dt>Backend</dt><dd id="st-bver">—</dd><dt>Signed in as</dt><dd>' + esc(FOL.state.user) + ' <span class="muted">(login ' + esc(FOL.state.login) + ')</span> <button type="button" class="btn quiet small" id="st-change">Change user</button></dd></dl>' +
+      '<h3 style="margin:16px 0 6px">Who can use the app</h3><p class="help" style="margin-top:0">Only logins listed in the <b>Users</b> tab of the Google Sheet can open the app, see the data and save. To add someone, add a row: <b>Login</b> (staff no. or username), <b>Name</b>, <b>Active</b> TRUE. To remove access, set Active to FALSE; it applies on their next action. A login is not a password, so keep the list to your team (README › Security and access).</p></section>' +
       '<section class="card" aria-labelledby="st-conn"><h2 id="st-conn">Connection to the Google Sheet</h2><div id="st-conn-body">' + FOL.loading('Checking the connection…') + '</div></section>' +
       '</div>' +
       '<section style="margin-top:16px" aria-labelledby="st-how"><h2 id="st-how" style="margin-bottom:12px">How to use</h2>' + howTo() + '</section>' +

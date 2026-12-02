@@ -1,18 +1,19 @@
-# FOL Maintenance (v1.1.0)
+# FOL Maintenance (v1.2.0)
 
 A web app for the SMT Die Attach maintenance team. It runs on **GitHub Pages** and keeps its data in a
 **Google Sheet** through a small **Google Apps Script** web app.
 
 ```
-Name entry  →  Module choice  →  Wafer Adapter Inventory Checking
+Login (staff no. or username from the Users tab)  →  Module choice  →  Wafer Adapter Inventory Checking
                                →  SMT Compactor Spare Parts Listing
                                →  PM Checklist (under construction, not clickable)
 Settings (from every page): version, connection status, how-to for each module, compactor layout,
                                activity log + CSV download, log out
 ```
 
-> **The name login is not security.** It records who did what. Anyone who opens the app can type any
-> name. Read [Security and access](#7-security-and-access) before you share the link.
+> **Only people listed in the sheet's `Users` tab can log in, see data or save.** Their Name from that tab is
+> written on every record. A login (staff no. or username) is not a password, so read
+> [Security and access](#7-security-and-access) before you share the link.
 
 ---
 
@@ -102,6 +103,15 @@ Settings). Demo mode runs the real `Code.gs` in the browser on the adapter maste
 3. **File › Settings › Time zone**: choose **(GMT+08:00) Kuala Lumpur**. Save.
 4. Keep the sheet **private** (Share: only the people who maintain it). The app does not need the sheet
    shared with users; the web app writes to it as you.
+5. Open the **Users** tab and add one row per person, starting with yourself:
+
+   | Login | Name | Active | Remarks |
+   |---|---|---|---|
+   | 12345 | Danial | TRUE | Equipment engineer |
+   | 23456 | Aiman | TRUE | Shift A tech |
+
+   **Nobody can log in until at least one row is filled in.** Logins are not case-sensitive, and `012345`
+   matches `12345`. To remove someone, set Active to `FALSE` (keep the row so their old records still make sense).
 
 The sheet has these tabs (row 1 headers must stay as they are; you may add your own columns on the right):
 
@@ -112,6 +122,7 @@ The sheet has these tabs (row 1 headers must stay as they are; you may add your 
 | `SpareParts` | The 988-part compactor listing + Active, Source, Last Updated, Updated By | Archive, don't delete |
 | `VendorTracking` | Wear and Tear adapters sent to the vendor: Vendor ID, Wafer Adaptor ID, Machine, W&T Check ID, Defects, Date Sent, Sent By, Status (At vendor / Received / Cancelled), Date Received, Received By, Received Check ID, Remarks | Written by the app |
 | `CompactorLayout` | Boxes of every rack level: Rack, Level, Box, Compartments (122 boxes from the listing) | Edit in the app: Settings › Compactor layout |
+| `Users` | **Who may use the app**: Login (staff no. or username), Name (written on their records), Active (blank or TRUE = allowed, FALSE = blocked), Remarks | **You** fill it in; changes apply on the user's next action |
 | `ActivityLog` | Timestamp, Display Name, Action, Module, Record Ref, Outcome, Details | Written by the app |
 | `AppConfig` | Key / Value / Description settings the app reads | Edit the Value column |
 | `Read me` | Short notes | Ignored by the app |
@@ -133,10 +144,10 @@ sets the script time zone to Kuala Lumpur. The deployment dialog in step 3 decid
 
 1. In the Apps Script editor: **Deploy › New deployment**.
 2. ⚙ **Select type › Web app**.
-3. Description: `FOL Maintenance 1.1.0`. **Execute as: Me**. **Who has access: Anyone**.
+3. Description: `FOL Maintenance 1.2.0`. **Execute as: Me**. **Who has access: Anyone**.
 4. **Deploy**, then copy the **Web app URL**. It looks like
    `https://script.google.com/macros/s/AKfy…/exec`.
-5. Test it: paste the URL into a browser tab. You should see text starting with `{"ok":true,"backendVersion":"1.1.0"`.
+5. Test it: paste the URL into a browser tab. You should see text starting with `{"ok":true,"backendVersion":"1.2.0"`.
 
 ### Step 4 — Publish the app on GitHub Pages
 
@@ -156,8 +167,8 @@ sets the script time zone to Kuala Lumpur. The deployment dialog in step 3 decid
 
 ### Step 5 — Check the connection
 
-Open the site, enter your name, go to **Settings**. **Connection to the Google Sheet** should say
-**Connected**, show the spreadsheet name, backend version 1.1.0, time zone Asia/Kuala_Lumpur and every tab
+Open the site, log in with the Login you put in the Users tab, go to **Settings**. **Connection to the Google Sheet** should say
+**Connected**, show the spreadsheet name, backend version 1.2.0, time zone Asia/Kuala_Lumpur and every tab
 **OK**. If not, the page lists what to check.
 
 ---
@@ -193,6 +204,11 @@ highlights the part. Tap a part to change quantity (− / +), availability, loca
 warns if the part number is already stored elsewhere. **Archive** hides a part without deleting it. If someone
 else saved the same part after you opened it, your save is refused and the latest values are shown.
 
+**Who can log in**: add, rename or block people in the sheet's **Users** tab. A login not in the list, or set
+to `FALSE`, is refused at the login screen, and someone already logged in is sent back to the login screen on
+their next action. Failed logins are written to the ActivityLog (`Login: <what they typed>`), and more than 20
+failed logins in a minute pauses logging in for a minute.
+
 **Settings › Compactor layout**: rack numbering (12 → 1 or 1 → 12), level A at the top or bottom, box order,
 and the boxes and compartments of each rack level (add a box, change its compartments, remove an empty box).
 These are shared by everyone and every change is logged.
@@ -209,7 +225,8 @@ listed as *this device only*.
 |---|---|---|
 | Web app URL, app name, subtitle, version, demo on/off, request timeout | `assets/js/config.js` | Commit to GitHub only |
 | Rack numbering, level order, box order; boxes and compartments of each level | App: **Settings › Compactor layout** (saved in AppConfig and CompactorLayout) | No |
-| Check period (month/week), machines + ID letters, sizes, expanding types, Wear and Tear and PM reasons, availability options, units, number of racks, level letters, box numbers, compartment names, low-stock highlight on/off, name list, save limit | Sheet tab **AppConfig** (Value column) | No — press Refresh in the app |
+| Who may log in (Login, Name, Active) | Sheet tab **Users** | No |
+| Check period (month/week), machines + ID letters, sizes, expanding types, Wear and Tear and PM reasons, availability options, units, number of racks, level letters, box numbers, compartment names, low-stock highlight on/off, save limit | Sheet tab **AppConfig** (Value column) | No — press Refresh in the app |
 | Screen labels, help text | `assets/js/schema.js` | Commit to GitHub only |
 | Sheet column names, validation rules, remark wording, condition list | `apps-script/Code.gs` (`TABS`, `CONDITIONS`, `validatePart_`, `composeRemarks_`) | Yes — see "Updating" |
 | Colours, fonts, spacing | `assets/css/app.css` (top) | Commit to GitHub only |
@@ -221,28 +238,31 @@ you set one. When Qty is set to 0 the form suggests *Out of stock*; when a count
 
 ### Updating and versioning
 
-- Version numbers follow **MAJOR.MINOR.PATCH** (now 1.1.0). Change `version` in `config.js` and
+- Version numbers follow **MAJOR.MINOR.PATCH** (now 1.2.0). Change `version` in `config.js` and
   `BACKEND_VERSION` in `Code.gs` together, and add a line to `CHANGELOG.md`. Settings shows both versions and
   warns if they differ.
 - **Frontend change**: commit to GitHub; Pages republishes in a minute or two (users may need to reload).
 - **Backend change**: paste the new `Code.gs`, Save, then **Deploy › Manage deployments › ✏ Edit ›
   Version: New version › Deploy**. The URL stays the same. (A *New deployment* would create a new URL.)
-- **Upgrading a sheet set up with 1.0.0**: paste the 1.1.0 `Code.gs`, run **FOL Maintenance › Set up / check
-  tabs** (it adds `VendorTracking`, `CompactorLayout` — filled from the boxes in SpareParts — and the new
-  AppConfig keys), then deploy a new version as above and update the files on GitHub.
+- **Upgrading an existing sheet**: paste the latest `Code.gs`, run **FOL Maintenance › Set up / check tabs**
+  (it adds any missing tab — `Users` (1.2.0), `VendorTracking` and `CompactorLayout` (1.1.0) — and any new
+  AppConfig keys without touching data), **add yourself to the Users tab**, deploy a new version as above and
+  update the files on GitHub. When updating `assets/js/config.js`, keep your own `webAppUrl` line.
 
 ---
 
 ## 7. Security and access
 
-**What the name login is.** A label. It is stored with every check and change and in the ActivityLog. It
-does not prove who the person is, and anyone can type any name.
+**What the login is.** An access list. Only Logins in the `Users` tab with Active not `FALSE` can log in, load
+data or save; the script checks the Users tab on **every** request, not only at login, and writes the Name from
+that tab on every record. It is **not a password**: anyone who knows or guesses a listed staff no. can use it.
+Staff numbers are easy to guess, so treat this as "team members only", not as secure sign-in.
 
 **Why the web app is set to "Anyone".** A page on github.io can only call the Apps Script web app across
 sites if the web app accepts requests without a Google sign-in. So the web app URL works like an unlisted
-public address: anyone who has it (it is visible in `config.js` in a public repository) can send the same
-requests the app sends. There is **no password or secret in the browser code**, on purpose: anything in a
-public page can be read.
+public address: anyone who has it (it is visible in `config.js` in a public repository) can send requests, but
+without a listed Login every request is refused. There is **no password or secret in the browser code**, on
+purpose: anything in a public page can be read.
 
 **What limits the damage in this version**
 
@@ -254,22 +274,23 @@ public page can be read.
   before → after values; Google Sheets **version history** (File › Version history) can restore anything.
 - **Save limit**: AppConfig `maxWritesPerMinute` (default 60) caps saves per minute for the whole app and per
   name.
-- **Name list**: put the team's names in AppConfig `allowedNames` (e.g. `Danial|Aiman|Hafiz`) to refuse
-  saves from any other name. This stops mistakes and casual misuse, not a determined person who knows a name.
+- **Users list**: only listed, active Logins get any data or can save; failed logins are logged, and more than
+  20 failed logins in a minute pauses logging in for a minute. If you want something stronger than a staff
+  no., use usernames that are not printed on badges, or ask for a PIN column (stored hashed) to be added.
 - Keep the repository link and web app URL inside the team. If the URL leaks, create a new deployment
   (new URL), archive the old one (Deploy › Manage deployments › Archive) and update `config.js`.
 
 **Safer setup (recommended if IT allows it).** Restrict who can save to signed-in company accounts: deploy the
 web app with **Who has access: Anyone within [your organisation]** and serve the page from Google itself
 (Apps Script `HtmlService`) instead of GitHub Pages, so every request carries the user's real Google
-identity. This is not built into v1.1.0 because it cannot be combined with GitHub Pages; the backend is
+identity. This is not built into v1.2.0 because it cannot be combined with GitHub Pages; the backend is
 already separated so it can be added without redesign. Ask if you want that edition.
 
 ---
 
 ## 8. Known limitations
 
-- Name entry is identification only (see section 7).
+- A Login is an access list entry, not a password (see section 7).
 - Needs a network connection to save. If the sheet cannot be reached, nothing is saved and the user is told;
   there is no offline queue yet.
 - Apps Script answers in about 1–3 s per save and has daily quotas (ample for a team of this size).
@@ -281,13 +302,13 @@ already separated so it can be added without redesign. Ask if you want that edit
 
 ## 9. What was tested
 
-- Backend: `Code.gs` run in Node against an in-memory copy of the database workbook — 96 checks covering
-  validation, details asked once / edited, duplicate and re-check rules, conflict detection, the full
+- Backend: `Code.gs` run in Node against an in-memory copy of the database workbook — 105 checks covering
+  the Users access list (unknown, inactive, leading zeros, every action checked, failed-login limit), validation, details asked once / edited, duplicate and re-check rules, conflict detection, the full
   send-to-vendor flow with every undo, archive/restore, compactor layout add/edit/remove, display order,
   name list, save limit, log filters, missing-tab guidance and weekly periods.
 - App: Chromium end to end at phone (390 × 844) and desktop (1280 × 900) size against a local stand-in for
-  the web app running the same `Code.gs`, using `text/plain` POSTs with no CORS preflight — 221 checks:
-  login, module page, check flow with details and re-check, vendor send/receive/undo, inventory, rack map,
+  the web app running the same `Code.gs`, using `text/plain` POSTs with no CORS preflight — 227 checks:
+  login with the Users list (unregistered refused, blocked user sent back to login), module page, check flow with details and re-check, vendor send/receive/undo, inventory, rack map,
   box panel, search and Locate, part edit/add/archive, conflicts, Settings instructions and layout, CSV
   downloads, log filters, network failure, log out, no horizontal scrolling. Demo mode tested separately.
 - **Not tested against a real Google account** — do step 5 after deploying.

@@ -45,6 +45,10 @@
       var env = window.FOLMock.createEnvironment({ name: 'Demo data (not a real sheet)' });
       var backend = window.FOLMock.loadBackend(src, env);
       backend.setupSheets_();
+      // Demo access list: DEMO, plus whoever is already logged in when demo mode is switched on.
+      var users = env.spreadsheet.getSheetByName('Users');
+      users.data.push(['DEMO', 'Demo user', true, 'Demo mode only']);
+      if (window.FOL && FOL.state.login && FOL.state.login.toUpperCase() !== 'DEMO') users.data.push([FOL.state.login, FOL.state.user || FOL.state.login, true, 'Demo mode only']);
       var sh = env.spreadsheet.getSheetByName('SpareParts');
       var head = sh.data[0];
       (window.FOL_SCHEMA.demoParts || []).forEach(function (p, i) {
@@ -107,7 +111,7 @@
    * Rejects with ApiError {code, message, data} for any failure, including ok:false answers.
    */
   function call(action, payload) {
-    var body = Object.assign({ action: action, user: (window.FOL && FOL.state && FOL.state.user) || '', client: 'web ' + (CFG.version || '') }, payload || {});
+    var body = Object.assign({ action: action, login: (window.FOL && FOL.state && FOL.state.login) || '', client: 'web ' + (CFG.version || '') }, payload || {});
     var m = mode();
     var p;
     if (m === 'none') {
@@ -126,8 +130,11 @@
       return data;
     }).catch(function (err) {
       var e = err instanceof ApiError ? err : new ApiError('ERROR', String(err && err.message || err));
+      if (action !== 'login' && action !== 'logout' && (e.code === 'NOT_REGISTERED' || e.code === 'NO_LOGIN') && window.FOL && FOL.forceLogout) {
+        FOL.forceLogout(e.message);
+      }
       if (MODULE_OF[action] && (e.code === 'NETWORK' || e.code === 'TIMEOUT' || e.code === 'NOT_JSON')) {
-        recordLocalFailure({ at: new Date().toISOString(), user: body.user, action: action, module: MODULE_OF[action],
+        recordLocalFailure({ at: new Date().toISOString(), user: (window.FOL && FOL.state.user) || body.login, action: action, module: MODULE_OF[action],
           ref: (payload && (payload.adapterId || payload.id || (payload.part && payload.part.id) || (payload.check && payload.check.machine + ' ' + payload.check.number))) || '',
           outcome: 'Failed: ' + e.code + ' (this device only)', details: e.message, local: true });
       }

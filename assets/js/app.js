@@ -2,10 +2,10 @@
 (function () {
   'use strict';
   var CFG = window.FOL_CONFIG || {};
-  var USER_KEY = 'fol-user';
+  var SESSION_KEY = 'fol-session'; // { login, name } — the name comes from the sheet's Users tab
 
   var FOL = window.FOL = {
-    state: { user: '', cfg: null, conn: { status: 'unknown', info: null, error: null } },
+    state: { user: '', login: '', cfg: null, conn: { status: 'unknown', info: null, error: null } },
     cache: {},
     routes: [],
     version: CFG.version || '1.0.0'
@@ -228,20 +228,38 @@
   });
 
   /* ---------------- session ---------------- */
-  function loadUser() { try { return localStorage.getItem(USER_KEY) || ''; } catch (e) { return ''; } }
-  function saveUser(n) { try { if (n) localStorage.setItem(USER_KEY, n); else localStorage.removeItem(USER_KEY); } catch (e) { /* ignore */ } }
+  function loadSession() {
+    try { var s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); return s && s.login ? s : null; } catch (e) { return null; }
+  }
+  function saveSession(s) {
+    try { if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem('fol-user'); } catch (e) { /* name-only sessions from v1.0/1.1 are not valid any more */ }
+  }
+  var lastLogin = '';
+  function endSession() {
+    FOL.state.user = ''; FOL.state.login = '';
+    saveSession(null);
+    FOL.cache = {};
+  }
 
   FOL.logout = function () {
     var name = FOL.state.user;
     var go = function () {
-      FOL.state.user = '';
-      saveUser('');
-      FOL.cache = {};
+      endSession();
       location.hash = '#/login';
       FOL.toast('Logged out' + (name ? ' (' + name + ')' : '') + '.');
     };
     if (FOLApi.mode() === 'none') { go(); return; }
     FOLApi.call('logout').catch(function () { /* the user is logged out locally regardless */ }).then(go);
+  };
+
+  // Called when the sheet no longer accepts this login (removed from the Users tab or set inactive).
+  var loginNotice = '';
+  FOL.forceLogout = function (msg) {
+    if (!FOL.state.login) return;
+    endSession();
+    loginNotice = msg;
+    if (location.hash === '#/login') FOL.route(); else location.hash = '#/login';
   };
 
   /* ---------------- chrome (header + banners) ---------------- */
@@ -298,55 +316,49 @@
       '<h1>' + FOL.esc(CFG.appName || 'FOL Maintenance') + '</h1>' +
       '<div class="ver">' + FOL.esc(CFG.subtitle || '') + ' · Version ' + FOL.esc(FOL.version) + '</div>' +
       '<form id="login-form" novalidate>' +
-      '<div class="field"><label for="login-name">Your name <span class="req" aria-hidden="true">*</span></label>' +
-      '<input type="text" id="login-name" name="name" autocomplete="name" maxlength="60" required aria-describedby="login-help login-err">' +
-      '<span class="help" id="login-help">Your name is saved with every check and change you make, and in the activity log. It is not a password login.</span>' +
-      '<span class="err-text" id="login-err" hidden></span></div>' +
+      '<div class="field"><label for="login-name">Staff no. or username <span class="req" aria-hidden="true">*</span></label>' +
+      '<input type="text" id="login-name" name="login" autocomplete="username" autocapitalize="characters" spellcheck="false" maxlength="40" required aria-describedby="login-help login-err">' +
+      '<span class="help" id="login-help">Only people listed in the Users tab of the Google Sheet can log in. Ask the app owner to add you. Your name from that list is saved with every check and change.</span>' +
+      '<span class="err-text" id="login-err" role="alert" hidden></span></div>' +
       '<button type="submit" class="btn primary block" id="login-go">Continue ' + FOL.icon('arrow') + '</button>' +
       '</form>' +
       (m === 'none' ? '<p class="small muted" style="margin-top:16px">This copy of the app is not connected to a Google Sheet yet. You can still look around; Settings shows the setup steps.</p>' : '') +
-      (m === 'demo' ? '<p class="small muted" style="margin-top:16px">Demo mode is on: examples only, nothing is saved.</p>' : '') +
+      (m === 'demo' ? '<p class="small muted" style="margin-top:16px">Demo mode is on: examples only, nothing is saved. Log in with <b>DEMO</b>.</p>' : '') +
       '</div></div>';
     var form = FOL.$('#login-form'), input = FOL.$('#login-name'), err = FOL.$('#login-err'), go = FOL.$('#login-go');
-    var last = loadUser.last || '';
-    if (last) input.value = last;
+    if (lastLogin) input.value = lastLogin;
     input.focus();
     var showErr = function (msg) {
       err.hidden = !msg; err.textContent = msg || '';
       input.setAttribute('aria-invalid', msg ? 'true' : 'false');
       if (msg) input.focus();
     };
+    if (loginNotice) { showErr(loginNotice); loginNotice = ''; }
     form.onsubmit = function (e) {
       e.preventDefault();
-      var name = input.value.replace(/\s+/g, ' ').trim();
-      if (!name) { showErr('Enter your name to continue.'); return; }
-      if (name.length < 2) { showErr('Enter at least 2 characters.'); return; }
-      if (/[<>]/.test(name)) { showErr('The name cannot contain < or >.'); return; }
+      var login = input.value.replace(/\s+/g, ' ').trim();
+      if (!login) { showErr('Enter your staff no. or username to continue.'); return; }
+      if (login.length > 40 || /[<>"]/.test(login)) { showErr('That staff no. or username is not valid.'); return; }
       showErr('');
-      go.disabled = true; go.textContent = 'Checking…';
-      var finish = function (note) {
-        FOL.state.user = name;
-        saveUser(name);
-        loadUser.last = name;
+      lastLogin = login;
+      var finish = function (name) {
+        FOL.state.user = name; FOL.state.login = login;
+        saveSession({ login: login, name: name });
         location.hash = '#/home';
-        if (note) FOL.toast(note, 'bad');
       };
-      if (FOLApi.mode() === 'none') { finish(); return; }
-      FOL.state.user = name;
+      if (FOLApi.mode() === 'none') { finish(login); return; } // nothing can be loaded or saved without the sheet anyway
+      go.disabled = true; go.textContent = 'Checking…';
+      FOL.state.login = login;
       FOLApi.call('login').then(function (r) {
         if (r.config) FOL.state.cfg = r.config;
-        name = r.user || name;
         FOL.state.conn = { status: 'ok', info: null, error: null };
-        finish();
+        finish(r.user || login);
       }, function (er) {
-        FOL.state.user = '';
-        if (er.code === 'NAME_NOT_ALLOWED' || er.code === 'BAD_NAME' || er.code === 'NO_NAME') {
-          go.disabled = false; go.innerHTML = 'Continue ' + FOL.icon('arrow');
-          showErr(er.message);
-          return;
-        }
+        FOL.state.login = '';
+        go.disabled = false; go.innerHTML = 'Continue ' + FOL.icon('arrow');
+        if (er.code === 'NOT_REGISTERED' || er.code === 'NO_LOGIN' || er.code === 'LOGIN_LIMIT') { showErr(er.message); return; }
         FOL.state.conn = { status: 'error', info: null, error: er };
-        finish('Logged in on this device, but the Google Sheet could not be reached: ' + er.message);
+        showErr('Could not check your login with the Google Sheet: ' + er.message);
       });
     };
   });
@@ -374,8 +386,9 @@
 
   /* ---------------- boot ---------------- */
   document.addEventListener('DOMContentLoaded', function () {
-    FOL.state.user = loadUser();
-    loadUser.last = FOL.state.user;
+    var s = loadSession();
+    if (s) { FOL.state.user = s.name || s.login; FOL.state.login = s.login; lastLogin = s.login; }
+    try { localStorage.removeItem('fol-user'); } catch (e) { /* ignore */ }
     window.addEventListener('hashchange', FOL.route);
     FOL.route();
   });

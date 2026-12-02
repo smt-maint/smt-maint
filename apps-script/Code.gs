@@ -1,19 +1,21 @@
 /**
- * FOL Maintenance — Google Apps Script backend (v1.1.0)
+ * FOL Maintenance — Google Apps Script backend (v1.2.0)
  *
  * Paste this file into the Apps Script editor of the FOL Maintenance Google Sheet
  * (Extensions › Apps Script), run "setupSheets" once, then deploy as a web app.
  * Full steps: README.md › "2. Google Sheet and Apps Script".
  *
  * The browser app (GitHub Pages) sends JSON with POST, Content-Type text/plain.
- * Every request carries the display name typed on the login screen. That name
- * identifies who did what; it is NOT authentication.
+ * Access list: only people listed in the "Users" tab (Login, Name, Active) can log in, read or save.
+ * Every request carries the Login typed on the login screen; the script looks it up in the Users tab on
+ * every request and signs records with the Name written there. A Login is not a password: anyone who
+ * knows a listed Login can use it (see README › Security and access).
  *
  * Columns are found by header name, so you may reorder columns or add your own
  * columns in the sheet. Do not rename the headers listed in TABS.
  */
 
-var BACKEND_VERSION = '1.1.0';
+var BACKEND_VERSION = '1.2.0';
 
 /* ------------------------------------------------------------------ schema */
 
@@ -28,6 +30,7 @@ var TABS = {
   VendorTracking: ['Vendor ID', 'Wafer Adaptor ID', 'Machine', 'W&T Check ID', 'Defects', 'Date Sent', 'Sent By',
     'Status', 'Date Received', 'Received By', 'Received Check ID', 'Remarks'],
   CompactorLayout: ['Rack', 'Level', 'Box', 'Compartments', 'Updated By', 'Updated At'],
+  Users: ['Login', 'Name', 'Active', 'Remarks'],
   ActivityLog: ['Timestamp', 'Display Name', 'Action', 'Module', 'Record Ref', 'Outcome', 'Details'],
   AppConfig: ['Key', 'Value', 'Description']
 };
@@ -42,6 +45,7 @@ var TEXT_COLS = {
   VendorTracking: ['Vendor ID', 'Wafer Adaptor ID', 'Machine', 'W&T Check ID', 'Defects', 'Sent By', 'Status',
     'Received By', 'Received Check ID', 'Remarks'],
   CompactorLayout: ['Level', 'Compartments', 'Updated By'],
+  Users: ['Login', 'Name', 'Remarks'],
   ActivityLog: ['Display Name', 'Action', 'Module', 'Record Ref', 'Outcome', 'Details'],
   AppConfig: ['Key', 'Value', 'Description']
 };
@@ -89,7 +93,6 @@ var CONFIG_DEFAULTS = [
   ['levelOrder', 'top', 'Compactor levels on screen: top = level A at the top, bottom = level A at the bottom. Changed in the app under Settings.'],
   ['boxOrder', 'asc', 'Boxes on a level from left to right: asc = 1, 2, 3, 4; desc = 4, 3, 2, 1. Changed in the app under Settings.'],
   ['lowStockHighlight', 'TRUE', 'TRUE = highlight a spare part when Qty is at or below its Reorder At value. FALSE = off.'],
-  ['allowedNames', '', 'Optional list of display names allowed to save, separated by |. Blank = any name. A convenience filter, not security.'],
   ['maxWritesPerMinute', '60', 'Abuse limiter: most saves accepted per minute for the whole app (per name it is the same number).']
 ];
 
@@ -282,7 +285,6 @@ function readConfig_() {
     sh.getDataRange().getValues().slice(1).forEach(function (r) {
       var k = str_(r[0]);
       if (k && Object.prototype.hasOwnProperty.call(raw, k) && str_(r[1]) !== '') raw[k] = str_(r[1]);
-      if (k === 'allowedNames') raw[k] = str_(r[1]);
     });
   }
   var machines = listOf_(raw.machines).map(function (m) {
@@ -309,9 +311,7 @@ function readConfig_() {
     levelOrder: /^bottom$/i.test(raw.levelOrder) ? 'bottom' : 'top',
     boxOrder: /^desc$/i.test(raw.boxOrder) ? 'desc' : 'asc',
     lowStockHighlight: bool_(raw.lowStockHighlight),
-    namesRestricted: listOf_(raw.allowedNames).length > 0,
-    maxWritesPerMinute: Math.max(5, parseInt(raw.maxWritesPerMinute, 10) || 60),
-    _allowedNames: listOf_(raw.allowedNames)
+    maxWritesPerMinute: Math.max(5, parseInt(raw.maxWritesPerMinute, 10) || 60)
   };
 }
 
@@ -325,17 +325,40 @@ function publicConfig_(cfg) {
 
 function cleanName_(v) { return str_(v).replace(/\s+/g, ' '); }
 
+// A Login as typed or as stored in the sheet, made comparable: trimmed, upper case, and a number such as
+// 012345 equals 12345 (Sheets may drop leading zeros if the Login column was not plain text).
+function loginKey_(v) {
+  var s = str_(v).replace(/\s+/g, ' ').toUpperCase();
+  return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s;
+}
+
+// Users tab: Login (staff no. or username), Name (signs records), Active (blank or TRUE = may log in;
+// FALSE = blocked), Remarks. Read on every request so a change in the sheet takes effect at once.
+function findUser_(login) {
+  var sh = ss_().getSheetByName('Users');
+  if (!sh) throw appError_('SETUP', 'The "Users" tab is missing. Open the Google Sheet, run FOL Maintenance › Set up / check tabs, then add your staff no. and name to the Users tab.', { log: false });
+  var t = readTable_('Users');
+  var key = loginKey_(login), found = null;
+  t.rows.forEach(function (row) {
+    if (found || isBlankRow_(row)) return;
+    if (loginKey_(cell_(t, row, 'Login')) === key) {
+      var act = str_(cell_(t, row, 'Active'));
+      found = { login: str_(cell_(t, row, 'Login')), name: cleanName_(cell_(t, row, 'Name')) || str_(cell_(t, row, 'Login')),
+        active: act === '' || bool_(act) };
+    }
+  });
+  return found;
+}
+
 function requireUser_(req, cfg) {
-  var name = cleanName_(req.user);
-  if (!name) throw appError_('NO_NAME', 'Enter your name on the login screen first.', { log: false });
-  if (name.length > 60) throw appError_('BAD_NAME', 'The name is too long (60 characters at most).', { log: false });
-  if (/[<>]/.test(name)) throw appError_('BAD_NAME', 'The name cannot contain < or >.', { log: false });
-  cfg = cfg || readConfig_();
-  if (cfg._allowedNames.length) {
-    var ok = cfg._allowedNames.some(function (n) { return n.toLowerCase() === name.toLowerCase(); });
-    if (!ok) throw appError_('NAME_NOT_ALLOWED', 'The name "' + name + '" is not on the team list in AppConfig › allowedNames. Ask the app owner to add it.', { log: true });
-  }
-  return name;
+  var login = cleanName_(req.login);
+  if (!login) throw appError_('NO_LOGIN', 'Log in with your staff no. or username first.', { log: false });
+  if (login.length > 40 || /[<>"]/.test(login)) throw appError_('NOT_REGISTERED', 'That staff no. or username is not valid.', { log: false });
+  var u = findUser_(login);
+  if (!u) throw appError_('NOT_REGISTERED', '"' + login + '" is not registered for this app. Ask the app owner to add you to the Users tab of the Google Sheet.', { ref: login });
+  if (!u.active) throw appError_('NOT_REGISTERED', '"' + login + '" is not active in the Users tab. Ask the app owner to set Active to TRUE.', { ref: login });
+  req._name = u.name.slice(0, 60);
+  return req._name;
 }
 
 function rateLimit_(name, cfg) {
@@ -384,7 +407,8 @@ var ACTION_INFO = {
 function safeLog_(req, action, outcome, details, ref) {
   try {
     var info = ACTION_INFO[action] || [action.toUpperCase(), 'App'];
-    writeLog_(cleanName_(req.user).slice(0, 60), info[0], info[1], ref || '', outcome, details);
+    var who = req._name || (cleanName_(req.login) ? 'Login: ' + cleanName_(req.login).slice(0, 40) : '(not logged in)');
+    writeLog_(who, info[0], info[1], ref || '', outcome, details);
   } catch (e) { /* logging must never break the response */ }
 }
 
@@ -410,14 +434,26 @@ function ping_() {
 
 function login_(req) {
   var cfg = readConfig_();
-  var name = requireUser_(req, cfg);
-  writeLog_(name, 'LOGIN', 'App', '', 'OK', str_(req.client).slice(0, 120));
-  return { ok: true, user: name, config: publicConfig_(cfg), backendVersion: BACKEND_VERSION };
+  var cache = CacheService.getScriptCache();
+  var key = 'lf:' + Math.floor(Date.now() / 60000);
+  var fails = parseInt(cache.get(key), 10) || 0;
+  if (fails >= 20) throw appError_('LOGIN_LIMIT', 'Too many failed logins in the last minute. Wait a minute and try again.', { log: false });
+  var name;
+  try {
+    name = requireUser_(req, cfg);
+  } catch (err) {
+    if (err && err.appCode === 'NOT_REGISTERED') cache.put(key, String(fails + 1), 120);
+    throw err;
+  }
+  writeLog_(name, 'LOGIN', 'App', '', 'OK', ('Login: ' + cleanName_(req.login) + ' · ' + str_(req.client)).slice(0, 160));
+  return { ok: true, user: name, login: cleanName_(req.login), config: publicConfig_(cfg), backendVersion: BACKEND_VERSION };
 }
 
 function logout_(req) {
-  var name = cleanName_(req.user);
-  if (name) writeLog_(name.slice(0, 60), 'LOGOUT', 'App', '', 'OK', '');
+  try {
+    var name = requireUser_(req, null);
+    writeLog_(name, 'LOGOUT', 'App', '', 'OK', '');
+  } catch (e) { /* an unknown or blocked login has nothing to log out of */ }
   return { ok: true };
 }
 
@@ -485,6 +521,7 @@ function byTimeDesc_(a, b) {
 
 function waList_(req) {
   var cfg = readConfig_();
+  requireUser_(req, cfg);
   var tz = tz_();
   var current = periodKey_(new Date(), cfg.checkPeriod, tz);
   var period = str_(req.period) || current;
@@ -519,6 +556,7 @@ function waList_(req) {
 }
 
 function waHistory_(req) {
+  requireUser_(req, null);
   var id = str_(req.adapterId).toUpperCase();
   if (!id) throw appError_('BAD_REQUEST', 'No adapter ID given.', { log: false });
   var ct = readTable_('InventoryChecks');
@@ -715,6 +753,7 @@ function locationCode_(p) {
 
 function spList_(req) {
   var cfg = readConfig_();
+  requireUser_(req, cfg);
   var t = readTable_('SpareParts');
   var parts = [];
   t.rows.forEach(function (row) {
@@ -1202,6 +1241,7 @@ function configSet_(req) {
 /* ------------------------------------------------------------------ activity log */
 
 function logList_(req) {
+  requireUser_(req, null);
   var t = readTable_('ActivityLog');
   var from = str_(req.from) ? Date.parse(req.from) : null;
   var to = str_(req.to) ? Date.parse(req.to) : null;
@@ -1325,6 +1365,9 @@ function setupSheets_() {
     });
     if (added) report.push('CompactorLayout: filled in ' + added + ' boxes from the spare parts listing.');
   }
+  var ut = readTable_('Users');
+  var nUsers = ut.rows.filter(function (r) { return !isBlankRow_(r) && str_(cell_(ut, r, 'Login')); }).length;
+  report.push(nUsers ? 'Users: ' + nUsers + ' login(s) listed.' : 'Users: nobody is listed yet, so nobody can log in. Add a row for yourself: Login (staff no. or username), Name, Active TRUE.');
   var spRows = Math.max(ss.getSheetByName('SpareParts').getLastRow() - 1, 0);
   if (!spRows) report.push('SpareParts is empty. Import the SMT Compactor listing (see README, step 2).');
   report.push('Time zone: ' + ss.getSpreadsheetTimeZone() + (ss.getSpreadsheetTimeZone() === 'Asia/Kuala_Lumpur' ? '' : ' (set File › Settings › Time zone to (GMT+08:00) Kuala Lumpur if that is wrong).'));
